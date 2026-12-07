@@ -119,7 +119,9 @@ export function WaitlistForm({
       if (!res.ok) {
         throw new Error(body.error ?? "Something went wrong. Please try again.");
       }
-      if (body.duplicate) {
+      if (body.status === "has_access") {
+        toast.info("You already have MyPA access.");
+      } else if (body.duplicate) {
         toast.info("You're already on the list.");
       } else {
         toast.success("You're on the list!");
@@ -372,6 +374,8 @@ function Saved({
   device,
   firstName,
 }: Result & { email: string; device: Device; firstName: string }) {
+  if (status === "has_access") return <HasAccess email={email} firstName={firstName} />;
+
   const tester = position > 0 && position <= slots;
   let badge: string;
   let title: string;
@@ -406,6 +410,36 @@ function Saved({
         {firstName ? `${firstName}, ${title[0].toLowerCase()}${title.slice(1)}` : title}
       </h2>
       <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
+const SIGN_IN_URL = "https://heymypa.ai/auth";
+
+/** The email already has an account or was already approved: send them to sign in. */
+function HasAccess({ email, firstName }: { email: string; firstName: string }) {
+  const title = "You already have MyPA access.";
+  return (
+    <div className="animate-rise rounded-[6px] border border-border p-5 text-left sm:p-6" role="status">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-fern text-white">
+          <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+        </span>
+        <p className="text-[13px] font-medium text-fern">Already in</p>
+      </div>
+      <h2 className="mt-3 text-[22px] font-medium leading-tight tracking-[-0.02em] text-foreground">
+        {firstName ? `${firstName}, ${title[0].toLowerCase()}${title.slice(1)}` : title}
+      </h2>
+      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+        No need to join the waitlist. Sign in with {email} and we’ll send you a one-time code.
+      </p>
+      <a
+        href={SIGN_IN_URL}
+        className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-[8px] bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90"
+      >
+        Sign in to MyPA
+        <ArrowRight className="h-4 w-4" />
+      </a>
     </div>
   );
 }

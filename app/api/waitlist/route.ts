@@ -12,6 +12,10 @@ import { CONSENT_COOKIE, parseConsent } from "@/lib/consent";
  * (POST {BACKEND_URL}/api/v1/waitlist-sync/users with the X-Service-Key shared
  * secret) so it also exists there as a users row with status "waitlist". A
  * backend failure is logged and never costs the visitor their spot.
+ *
+ * The backend is asked first: when it says this email can already sign in (a
+ * real account, or already approved), no tester row is written and the
+ * visitor is sent to sign in instead of being told they joined the queue.
  */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -89,6 +93,10 @@ export async function POST(req: NextRequest) {
     if (v) attribution[k] = v;
   }
 
+  if (await forwardToBackend(req, email, body, attribution)) {
+    return NextResponse.json({ duplicate: true, position: 0, slots: 0, status: "has_access" });
+  }
+
   let result: { duplicate: boolean; position: number; slots: number; status: string } | undefined;
   const client = new ConvexHttpClient(convexUrl);
   const args = {
@@ -120,12 +128,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  if (!result.duplicate) {
-    await Promise.all([
-      forwardToBackend(req, email, body, attribution),
-      linkDevice(client, req, email),
-    ]);
-  }
+  if (!result.duplicate) await linkDevice(client, req, email);
   return NextResponse.json(result);
 }
 
@@ -147,16 +150,20 @@ async function linkDevice(client: ConvexHttpClient, req: NextRequest, email: str
   }
 }
 
-/** Mirror the signup into the product backend. Logged on failure, never thrown. */
+/**
+ * Mirror the signup into the product backend. Returns true when the backend
+ * says this email can already sign in. Logged on failure, never thrown: any
+ * failure returns false so the signup carries on as before.
+ */
 async function forwardToBackend(
   req: Request,
   email: string,
   body: Body,
   attribution: Record<string, string>,
-) {
+): Promise<boolean> {
   const backendUrl = process.env.BACKEND_URL;
   const serviceKey = process.env.BACKEND_SERVICE_KEY;
-  if (!backendUrl || !serviceKey) return;
+  if (!backendUrl || !serviceKey) return false;
 
   // The backend rate-limits by the first X-Forwarded-For entry. Without the
   // visitor's address every signup would share this server's one bucket.
@@ -186,8 +193,12 @@ async function forwardToBackend(
     });
     if (!res.ok) {
       console.error("waitlist: backend returned", res.status, await res.text().catch(() => ""));
+      return false;
     }
+    const out = (await res.json().catch(() => null)) as { can_sign_in?: unknown } | null;
+    return Array.isArray(out?.can_sign_in) && out.can_sign_in.includes(email);
   } catch (e) {
     console.error("waitlist: backend unreachable", e);
+    return false;
   }
 }
